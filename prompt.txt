@@ -1,0 +1,4 @@
+Summarize this tiny Python function and explain one risk:
+
+def divide(a, b):
+    return a / b

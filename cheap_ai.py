@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 import struct
+import sys
 import zlib
 
 
@@ -104,16 +105,20 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
 
-    if args.command == "encode":
-        encoded = encode(Path(args.input).read_text(encoding="utf-8"))
-        Path(args.output).write_bytes(encoded.png)
-        print(encoded.instructions)
-    elif args.command == "decode":
-        Path(args.output).write_text(decode(Path(args.input).read_bytes()), encoding="utf-8")
-    elif args.command == "compare":
-        raw = json.loads(Path(args.raw).read_text(encoding="utf-8"))
-        encoded = json.loads(Path(args.encoded).read_text(encoding="utf-8"))
-        print(json.dumps(compare_usage(raw, encoded), sort_keys=True))
+    try:
+        if args.command == "encode":
+            encoded = encode(Path(args.input).read_text(encoding="utf-8"))
+            Path(args.output).write_bytes(encoded.png)
+            print(encoded.instructions)
+        elif args.command == "decode":
+            Path(args.output).write_text(decode(Path(args.input).read_bytes()), encoding="utf-8")
+        elif args.command == "compare":
+            raw = json.loads(Path(args.raw).read_text(encoding="utf-8"))
+            encoded = json.loads(Path(args.encoded).read_text(encoding="utf-8"))
+            print(json.dumps(compare_usage(raw, encoded), sort_keys=True))
+    except FileNotFoundError as exc:
+        print(f"{exc.filename}: file not found", file=sys.stderr)
+        return 1
 
     return 0
 

@@ -2,6 +2,16 @@
 
 Benchmark-first prompt packing experiments for AI agents.
 
+## CLI demo
+
+```bash
+python3 -m cheap_ai encode prompt.txt prompt.png
+python3 -m cheap_ai decode prompt.png restored.txt
+python3 -m cheap_ai compare raw.json encoded.json
+```
+
+`prompt.txt`, `raw.json`, and `encoded.json` are checked in. `prompt.png` and `restored.txt` are generated.
+
 ```python
 import cheap_ai
 
