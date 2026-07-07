@@ -4,3 +4,4 @@ __pycache__/
 dist/
 prompt.png
 restored.txt
+*.copilot.txt

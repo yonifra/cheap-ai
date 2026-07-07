@@ -69,7 +69,53 @@ class CheapAITest(unittest.TestCase):
             stdout = io.StringIO()
             with contextlib.redirect_stdout(stdout):
                 self.assertEqual(cheap_ai.main(["compare", "raw.json", "encoded.json"]), 0)
-            self.assertIn('"saved"', stdout.getvalue())
+            self.assertIn("Tokens saved: 45 (30.0%)", stdout.getvalue())
+
+    def test_compare_json_output_is_still_available(self):
+        stdout = io.StringIO()
+
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(cheap_ai.main(["compare", "--json", "raw.json", "encoded.json"]), 0)
+
+        self.assertIn('"saved": 45', stdout.getvalue())
+
+    def test_compare_copilot_reads_real_cli_stats(self):
+        raw = """Total usage est:        1 Premium request
+Breakdown by AI model:
+ gpt-4.1                 120 in, 30 out, 0 cached (Est. 1 Premium request)
+"""
+        encoded = """Total usage est:        1 Premium request
+Breakdown by AI model:
+ gpt-4.1                 80 in, 25 out, 0 cached (Est. 1 Premium request)
+"""
+
+        self.assertEqual(
+            cheap_ai.compare_copilot_usage(raw, encoded),
+            {
+                "raw": 150,
+                "encoded": 105,
+                "saved": 45,
+                "saved_percent": 30.0,
+                "raw_input": 120,
+                "raw_output": 30,
+                "encoded_input": 80,
+                "encoded_output": 25,
+            },
+        )
+
+    def test_compare_copilot_cli_prints_saved_tokens(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            raw = tmp / "raw.txt"
+            encoded = tmp / "encoded.txt"
+            raw.write_text(" gpt-4.1                 55.3k in, 3 out, 0 cached\n", encoding="utf-8")
+            encoded.write_text(" gpt-4.1                 55.1k in, 4 out, 0 cached\n", encoding="utf-8")
+            stdout = io.StringIO()
+
+            with contextlib.redirect_stdout(stdout):
+                self.assertEqual(cheap_ai.main(["compare-copilot", str(raw), str(encoded)]), 0)
+
+            self.assertIn("Tokens saved: 199", stdout.getvalue())
 
     def test_cli_reports_missing_input_without_traceback(self):
         stderr = io.StringIO()

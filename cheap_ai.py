@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
+import re
 import struct
 import sys
 import zlib
@@ -87,6 +88,35 @@ def compare_usage(raw_response: Mapping, encoded_response: Mapping) -> dict[str,
     }
 
 
+def compare_copilot_usage(raw_output: str, encoded_output: str) -> dict[str, float | int]:
+    raw_input, raw_output_tokens = _copilot_tokens(raw_output)
+    encoded_input, encoded_output_tokens = _copilot_tokens(encoded_output)
+    report = compare_usage(
+        {"usage": {"input_tokens": raw_input, "output_tokens": raw_output_tokens}},
+        {"usage": {"input_tokens": encoded_input, "output_tokens": encoded_output_tokens}},
+    )
+    return report | {
+        "raw_input": raw_input,
+        "raw_output": raw_output_tokens,
+        "encoded_input": encoded_input,
+        "encoded_output": encoded_output_tokens,
+    }
+
+
+def format_usage(report: Mapping[str, float | int]) -> str:
+    lines = [
+        f"Raw tokens: {report['raw']}",
+        f"Encoded tokens: {report['encoded']}",
+        f"Tokens saved: {report['saved']} ({report['saved_percent']}%)",
+    ]
+
+    if "raw_input" in report:
+        lines[0] += f" ({report['raw_input']} input, {report['raw_output']} output)"
+        lines[1] += f" ({report['encoded_input']} input, {report['encoded_output']} output)"
+
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Pack prompts into PNG payloads.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -100,8 +130,16 @@ def main(argv: list[str] | None = None) -> int:
     decode_cmd.add_argument("output")
 
     compare_cmd = commands.add_parser("compare", help="compare two API response JSON files")
+    compare_cmd.add_argument("--json", action="store_true")
     compare_cmd.add_argument("raw")
     compare_cmd.add_argument("encoded")
+
+    compare_copilot_cmd = commands.add_parser("compare-copilot", help="compare two Copilot CLI output files")
+    compare_copilot_cmd.add_argument("--json", action="store_true")
+    compare_copilot_cmd.add_argument("raw")
+    compare_copilot_cmd.add_argument("encoded")
+
+    commands.add_parser("instructions", help="print PNG decoder instructions")
 
     args = parser.parse_args(argv)
 
@@ -115,7 +153,15 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "compare":
             raw = json.loads(Path(args.raw).read_text(encoding="utf-8"))
             encoded = json.loads(Path(args.encoded).read_text(encoding="utf-8"))
-            print(json.dumps(compare_usage(raw, encoded), sort_keys=True))
+            report = compare_usage(raw, encoded)
+            print(json.dumps(report, sort_keys=True) if args.json else format_usage(report))
+        elif args.command == "compare-copilot":
+            raw = Path(args.raw).read_text(encoding="utf-8")
+            encoded = Path(args.encoded).read_text(encoding="utf-8")
+            report = compare_copilot_usage(raw, encoded)
+            print(json.dumps(report, sort_keys=True) if args.json else format_usage(report))
+        elif args.command == "instructions":
+            print(_INSTRUCTIONS)
     except FileNotFoundError as exc:
         print(f"{exc.filename}: file not found", file=sys.stderr)
         return 1
@@ -140,6 +186,23 @@ def _usage_tokens(response: Mapping) -> int:
             return int(usage[input_key]) + int(usage[output_key])
 
     raise ValueError("usage must contain token totals")
+
+
+def _copilot_tokens(output: str) -> tuple[int, int]:
+    found = re.findall(r"(\d+(?:\.\d+)?k?)\s+in,\s+(\d+(?:\.\d+)?k?)\s+out,", output)
+    if not found:
+        raise ValueError("Copilot output must contain '<tokens> in, <tokens> out,'")
+
+    return (
+        sum(_token_number(input_tokens) for input_tokens, _ in found),
+        sum(_token_number(output_tokens) for _, output_tokens in found),
+    )
+
+
+def _token_number(value: str) -> int:
+    if value.endswith("k"):
+        return int(float(value[:-1]) * 1000)
+    return int(value)
 
 
 def _chunk(kind: bytes, data: bytes = b"") -> bytes:
