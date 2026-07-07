@@ -1,0 +1,81 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>cheap-ai prompt packer</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 50rem; }
+  textarea, pre { box-sizing: border-box; width: 100%; }
+  textarea { min-height: 12rem; }
+  canvas { border: 1px solid #ccc; image-rendering: pixelated; margin-top: 1rem; }
+  button, a { display: inline-block; margin: 1rem 1rem 1rem 0; }
+</style>
+<h1>cheap-ai prompt packer</h1>
+<label for="prompt">Prompt</label>
+<textarea id="prompt" autofocus></textarea>
+<button id="pack">Pack prompt</button>
+<a id="download" download="prompt.png" hidden>Download PNG</a>
+<canvas id="preview"></canvas>
+<h2>Decoder instructions</h2>
+<pre id="instructions"></pre>
+<script>
+const textEncoder = new TextEncoder();
+const instructions = "The attached PNG stores a cheap-ai payload. Read RGB bytes row-major and ignore alpha, strip padding after the CAI1 header and 4-byte big-endian length, then zlib-decompress the bytes as UTF-8 text.";
+
+async function deflate(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+function u32(n) {
+  return new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+}
+
+function imageFrom(payload) {
+  const pixels = Math.ceil(payload.length / 3);
+  const width = Math.ceil(Math.sqrt(pixels));
+  const height = Math.ceil(pixels / width);
+  const image = new ImageData(width, height);
+
+  for (let i = 0; i < width * height; i++) image.data[i * 4 + 3] = 255;
+  for (let i = 0; i < payload.length; i++) {
+    image.data[Math.floor(i / 3) * 4 + (i % 3)] = payload[i];
+  }
+
+  return { width, height, image };
+}
+
+function canvasBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG export failed")), "image/png");
+  });
+}
+
+document.getElementById("pack").addEventListener("click", async () => {
+  const pack = document.getElementById("pack");
+  const output = document.getElementById("instructions");
+  pack.disabled = true;
+
+  try {
+    const compressed = await deflate(textEncoder.encode(document.getElementById("prompt").value));
+    const payload = new Uint8Array(8 + compressed.length);
+    payload.set(textEncoder.encode("CAI1"));
+    payload.set(u32(compressed.length), 4);
+    payload.set(compressed, 8);
+
+    const { width, height, image } = imageFrom(payload);
+    const canvas = document.getElementById("preview");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d").putImageData(image, 0, 0);
+
+    const download = document.getElementById("download");
+    if (download.href.startsWith("blob:")) URL.revokeObjectURL(download.href);
+    download.href = URL.createObjectURL(await canvasBlob(canvas));
+    download.hidden = false;
+    output.textContent = instructions;
+  } catch (error) {
+    output.textContent = error instanceof Error ? error.message : String(error);
+  } finally {
+    pack.disabled = false;
+  }
+});
+</script>

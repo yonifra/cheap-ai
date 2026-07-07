@@ -12,3 +12,6 @@ license = "MIT"
 
 [tool.setuptools]
 py-modules = ["cheap_ai"]
+
+[project.scripts]
+cheap-ai = "cheap_ai:main"
